@@ -4,17 +4,11 @@ Local-first code provenance for AI coding agents. Click a change and see the pro
 
 ## What it looks like
 
-![Summary of a recorded session: prompts, tool calls, changes and commits](examples/screenshot-summary.svg)
+These two images come from a real recorded Claude Code session: sylp's own subagent and skill recording work (branch `feat/subagent-skill-recording`), recorded by sylp itself. Diffs and blame groups are cropped excerpts, and the repository path is shortened.
 
-![Graph: every recorded change connected to the prompt and tool window behind it](examples/screenshot-graph.svg)
+![Per-turn diffs: what each prompt changed in a real recorded session, with the prompt text and evidence labels](examples/screenshot-turns.svg)
 
-![Thread: the prompt, agent reply, diff and evidence label for one change](examples/screenshot-thread.svg)
-
-![Per-turn diffs: what each prompt changed, with notes on a turn or file change](examples/screenshot-turns.svg)
-
-![Blame: who wrote each line, git blame joined to the recorded prompt behind it](examples/screenshot-blame.svg)
-
-These screenshots are of the synthetic demo fixture ([examples/history.html](examples/history.html)), not a live agent session.
+![Blame: git blame joined to the recorded prompts behind each line, from the same session. Lines with no matching recorded change say so.](examples/screenshot-blame.svg)
 
 ## A real run: fixing a bug in openclaw/openclaw
 
@@ -25,7 +19,7 @@ This is the exported `history.html` for a clone of [openclaw/openclaw](https://g
 What this screenshot does and does not show:
 
 - It shows the prompt and tool-call record from real sessions.
-- It lists 13 recorded changes, none of them a diff of the `models-cli` edits. They come from a later session in which a branch switch changed files, and the page labels them "ambiguous" or "capture gap" rather than tool-linked. The edits to `models-cli.ts` earlier in the graph have no diff here: the repo has over 66000 files and the per-event snapshot stopped at its 2000-file cap, before the recorder diffed declared files past the cap (now fixed and covered by a fixture test; not re-run live on openclaw).
+- It lists 13 recorded changes, none of them a diff of the `models-cli` edits. They come from a later session in which a branch switch changed files, and the page labels them "ambiguous" or "capture gap" rather than tool-linked. The edits to `models-cli.ts` earlier in the graph have no diff here: the repo has over 66000 files and the per-event snapshot stopped at its 2000-file cap, before the recorder diffed declared files past the cap. A later check found the 8 MB total-byte cap can still stop the scan before those files on a repository this size; a fix is in progress and not yet verified live on openclaw.
 - The commit at the top of the graph was made outside the recorded sessions.
 - Token counts and cost are not exposed by host hooks, so none are shown.
 
@@ -87,7 +81,7 @@ Open any repo in your agent and work as usual; the hooks record automatically. T
 - **Line-level blame**: `python3 recorder.py blame path/to/file --repo .` runs git blame and links a line to a recorded prompt only when the line's content exactly matches a recorded change that added it. Other lines say why there is no match. MCP tool: `blame`. Also in the history page and dashboard.
 - **Notes**: `python3 recorder.py note add --turn N --text "..."` (or `--change ID`) anchors a note to a turn or change; `note list` shows them. Notes appear in `turns`, `why` and `pr-summary`, and are left out when you pass `--no-prompts`. They stay in the local database.
 - **PR evidence**: `/sylp-provenance:pr-evidence` drafts a per-file provenance summary for a pull request; it never opens a PR by itself. `recorder.py pr-summary BASE HEAD --no-prompts` leaves prompt text out.
-- **Demo without spending quota**: `/sylp-provenance:demo` builds a synthetic throwaway session and renders it. A pre-rendered example is at [examples/history.html](examples/history.html).
+- **Demo without spending quota**: `/sylp-provenance:demo` builds a synthetic throwaway session and renders it. It is a synthetic showcase, not a real recording; the pre-rendered output is at [examples/history.html](examples/history.html).
 - **Four hosts, one recorder**: Claude Code, Codex CLI, Cursor CLI and Antigravity. See Limits for what has been run live.
 
 ## How it works
