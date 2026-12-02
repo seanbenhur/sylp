@@ -4,11 +4,17 @@ Local-first code provenance for AI coding agents. Click a change and see the pro
 
 ## What it looks like
 
-These two images come from a real recorded Claude Code session: sylp's own subagent and skill recording work (branch `feat/subagent-skill-recording`), recorded by sylp itself. Diffs and blame groups are cropped excerpts, and the repository path is shortened.
+![Summary of a recorded session: prompts, tool calls, changes and commits](examples/screenshot-summary.svg)
 
-![Per-turn diffs: what each prompt changed in a real recorded session, with the prompt text and evidence labels](examples/screenshot-turns.svg)
+![Graph: every recorded change connected to the prompt and tool window behind it](examples/screenshot-graph.svg)
 
-![Blame: git blame joined to the recorded prompts behind each line, from the same session. Lines with no matching recorded change say so.](examples/screenshot-blame.svg)
+![Thread: the prompt, agent reply, diff and evidence label for one change](examples/screenshot-thread.svg)
+
+![Per-turn diffs: what each prompt changed, with notes on a turn or file change](examples/screenshot-turns.svg)
+
+![Blame: who wrote each line, git blame joined to the recorded prompt behind it](examples/screenshot-blame.svg)
+
+These screenshots are of the synthetic demo fixture ([examples/history.html](examples/history.html)), not a live agent session.
 
 ## A real run: fixing a bug in openclaw/openclaw
 
@@ -19,7 +25,7 @@ This is the exported `history.html` for a clone of [openclaw/openclaw](https://g
 What this screenshot does and does not show:
 
 - It shows the prompt and tool-call record from real sessions.
-- It lists 13 recorded changes, none of them a diff of the `models-cli` edits. They come from a later session in which a branch switch changed files, and the page labels them "ambiguous" or "capture gap" rather than tool-linked. The edits to `models-cli.ts` earlier in the graph have no diff here: the repo has over 66000 files and the per-event snapshot stopped at its 2000-file cap, before the recorder diffed declared files past the cap. A later check found the 8 MB total-byte cap can still stop the scan before those files on a repository this size; a fix is in progress and not yet verified live on openclaw.
+- It lists 13 recorded changes, none of them a diff of the `models-cli` edits. They come from a later session in which a branch switch changed files, and the page labels them "ambiguous" or "capture gap" rather than tool-linked. The edits to `models-cli.ts` earlier in the graph have no diff here: the repo has over 66000 files and the per-event snapshot stopped at its 2000-file cap, before the recorder diffed declared files past the cap (now fixed and covered by a fixture test; not re-run live on openclaw).
 - The commit at the top of the graph was made outside the recorded sessions.
 - Token counts and cost are not exposed by host hooks, so none are shown.
 
@@ -72,28 +78,43 @@ Install the sylp provenance plugin (https://github.com/seanbenhur/sylp) for your
 
 ## Features
 
-Open any repo in your agent and work as usual; the hooks record automatically. Then:
+Install the plugin, open any repo in your agent and work as usual. The hooks record in the background and you ask your agent about the history in plain language. You do not run any scripts yourself.
 
-- **Ask "why is this line here?"** The agent answers through the plugin's MCP server from recorded evidence, with an honest "no recorded session" when there is nothing.
-- **History page**: a static `history.html` with a summary, a graph of every change connected to its prompt and tool window, a thread view per change (prompt, agent reply, diff, evidence label), a per-turn diffs view and a blame view. It is one local file; nothing is uploaded.
-- **Live dashboard**: `/sylp-provenance:serve` (Claude, Cursor) or the `serve-dashboard` skill (Codex, Antigravity) starts a localhost-only dashboard that updates while your agent works. The same views are there, and you can add notes in it. Note posts need the page's token and a localhost Host and Origin; notes are limited to 2000 characters. Nothing else in the dashboard writes.
-- **Per-turn diffs**: the net change to each file per prompt. CLI: `python3 recorder.py turns` (add `--since N` for everything changed since turn N). MCP tool: `turn_diffs`. Also in the history page and dashboard.
-- **Line-level blame**: `python3 recorder.py blame path/to/file --repo .` runs git blame and links a line to a recorded prompt only when the line's content exactly matches a recorded change that added it. Other lines say why there is no match. MCP tool: `blame`. Also in the history page and dashboard.
-- **Notes**: `python3 recorder.py note add --turn N --text "..."` (or `--change ID`) anchors a note to a turn or change; `note list` shows them. Notes appear in `turns`, `why` and `pr-summary`, and are left out when you pass `--no-prompts`. They stay in the local database.
-- **PR evidence**: `/sylp-provenance:pr-evidence` drafts a per-file provenance summary for a pull request; it never opens a PR by itself. `recorder.py pr-summary BASE HEAD --no-prompts` leaves prompt text out.
-- **Demo without spending quota**: `/sylp-provenance:demo` builds a synthetic throwaway session and renders it. It is a synthetic showcase, not a real recording; the pre-rendered output is at [examples/history.html](examples/history.html).
-- **Four hosts, one recorder**: Claude Code, Codex CLI, Cursor CLI and Antigravity. See Limits for what has been run live.
+- **Why is this line here?** Ask your agent. It answers from recorded evidence (the prompt, the tool action and an evidence label), and says plainly when there is no recorded session.
+- **Per-turn diffs**: what each prompt changed, per file, or everything changed since a given turn.
+- **Line-level blame**: git blame joined to the prompt behind each line. A line is linked to a prompt only when its content exactly matches a recorded change; other lines say why there is no match.
+- **PR evidence**: a per-file provenance summary for a pull request, with an option to leave prompt text out. It never opens a PR by itself.
+- **Live dashboard**: a localhost-only page that updates while your agent works, with a summary, a graph of every change connected to its prompt and tool window, a thread view per change, per-turn diffs and blame. You can add notes on a turn or change in it. Nothing is uploaded.
+- **Four hosts, one recorder**: Claude Code, Codex CLI, Cursor CLI and Antigravity. See the note on what has been run live below.
+
+### MCP tools
+
+The plugin's MCP server gives your agent four tools. You ask in plain language and the agent calls them.
+
+| Tool | Use it to |
+| --- | --- |
+| `why` | Find the prompt, tool action and evidence label behind a file or a line. |
+| `turn_diffs` | See what each prompt changed, or everything changed since a given turn. |
+| `blame` | See who wrote each line, joined to the recorded prompt behind it. |
+| `pr_summary` | Draft the prompts and diffs behind a branch for a pull request. |
+
+### Skills
+
+| Skill | Use case |
+| --- | --- |
+| `serve` (Claude Code, Cursor: `/sylp-provenance:serve`; Codex, Antigravity: `serve-dashboard`) | Open the live dashboard to browse and annotate your history. |
+| `pr-evidence` | Draft a provenance summary to attach to a pull request. |
+| `demo` | Try the plugin on a synthetic throwaway session, with no cost to your agent plan. A pre-rendered example is at [examples/history.html](examples/history.html). |
 
 ## How it works
 
 Each host's lifecycle hooks send prompt and tool-call boundaries to a small stdlib-Python recorder, which stores them with content-addressed snapshots in SQLite. A change is linked to a prompt only on an exact content match; what cannot be matched is labeled, never guessed. Evidence labels: **tool-linked** (an Edit/Write tool named the file and it changed inside that window), **associated**, **ambiguous**, **unattributed**, **capture gap**.
 
-## Limits
+## What it records
 
-- Live-verified on Claude Code only. Codex CLI, Cursor CLI and Antigravity support is tested against fixtures, not yet run in a live session. Hook payload fields differ between hosts; no supported-version floor is claimed.
-- Prompts and code can contain secrets. The filename exclusions are not a secret scanner, so do not use this on sensitive repositories yet.
-- Captured text is stored unencrypted locally. `recorder.py pause` pauses a repo; to erase history, close the recorder and delete the database under `~/.sylp-provenance`. No secure-erasure guarantee.
-- The plugin observes work; it does not execute, resume or control the host agent.
+While installed, the plugin runs hooks in your agent host. They capture each prompt, the agent's final reply, tool-call boundaries and snapshots of the files that change, and store them unencrypted in a local database under `~/.sylp-provenance`. Nothing is sent anywhere and the plugin makes no model calls.
+
+Live-verified on Claude Code. Codex CLI, Cursor CLI and Antigravity support is tested against fixtures and has not been run in a live session yet.
 
 ## Tests
 
