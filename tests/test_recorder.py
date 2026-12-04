@@ -93,6 +93,26 @@ class RecorderTests(unittest.TestCase):
         self.hook('PreToolUse'); self.file.write_text('attempts = 3\n'); self.hook('PostToolUse')
         linked=[x for x in self.rows() if x[1].startswith('tool-linked')]
         self.assertEqual(len(linked),1); self.assertEqual(linked[0][0],'retry.py')
+    def test_declared_file_captured_when_byte_cap_exceeded(self):
+        # Create ~70 files of ~120 KB each, named with digits so they sort
+        # before retry.py and are inside the first 2000 names. Their total
+        # (~8.4 MB, exceeding MAX_TOTAL of 8 MiB) ensures the byte cap
+        # will be hit during the wanted scan.  Because extras (declared/previously
+        # captured files) are scanned first via the extras+wanted fix, retry.py
+        # (beyond position 2000 in the combined file set) must still be captured
+        # as a tool-linked change.
+        # Create 70 large files (0000.py–0069.py) ~120 KB each, exceeding MAX_TOTAL
+        for i in range(70):
+            (self.root/f'{i:04d}.py').write_text(('x' * (120 * 1024)) + '\n')
+        # Create additional small files (f0000.py–f1937.py) to push total git
+        # ls-files past 2000 so that retry.py lands in extras via the fix.
+        for i in range(1938):
+            (self.root/f'f{i:04d}.py').write_text(f'y = {i}\n')
+        self.rebaseline()
+        self.hook('UserPromptSubmit',prompt_id='p1',**{'prompt':'Bump attempts'})
+        self.hook('PreToolUse'); self.file.write_text('attempts = 3\n'); self.hook('PostToolUse')
+        linked=[x for x in self.rows() if x[1].startswith('tool-linked')]
+        self.assertEqual(len(linked),1); self.assertEqual(linked[0][0],'retry.py')
     def test_cap_still_hides_undeclared_beyond_cap(self):
         hidden=self.root/'zzz_hidden.py'; hidden.write_text('v = 1\n')
         self.make_crowd(); self.rebaseline()

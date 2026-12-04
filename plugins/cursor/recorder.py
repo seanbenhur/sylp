@@ -97,7 +97,7 @@ def scan(db, root, include=None):
     # Declared tool files and anything captured before are always diffed, even past the cap.
     extras = sorted((set(include or ()) | set(previous(db))) - set(wanted))
     extra_only = set(extras)
-    for name in wanted + extras:
+    for name in extras + wanted:
         rel = Path(name)
         if not allowed(name):
             gaps.append(name + ': excluded by capture policy')
