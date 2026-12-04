@@ -39,6 +39,11 @@ The page is one static file written locally. Nothing is uploaded.
 2. Install the plugin: `claude plugin install sylp-provenance@sylp-provenance`
 3. Restart `claude` so the hooks load.
 
+Or, from inside a Claude Code session:
+
+1. `/plugin marketplace add seanbenhur/sylp`
+2. `/plugin install sylp-provenance@sylp-provenance`
+
 **Cursor CLI** (`agent`): Cursor has no install command for local plugins, so copy the plugin folder once:
 
 1. `git clone https://github.com/seanbenhur/sylp.git ~/sylp` (or `git -C ~/sylp pull` if you already have it)
