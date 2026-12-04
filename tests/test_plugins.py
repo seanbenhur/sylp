@@ -28,7 +28,12 @@ class TestPluginDirs(unittest.TestCase):
             manifest = json.loads((ROOT / 'plugins' / host / MANIFEST_DIR[host] / 'plugin.json').read_text())
             self.assertEqual(manifest['name'], 'sylp-provenance')
             self.assertTrue(manifest['name'].islower() and ' ' not in manifest['name'])
-            self.assertEqual(manifest['hooks'], './hooks/hooks.json')
+            if host == 'claude':
+                # Claude Code auto-loads hooks/hooks.json; the directory pre-submission
+                # checklist warns against declaring it in the manifest.
+                self.assertNotIn('hooks', manifest)
+            else:
+                self.assertEqual(manifest['hooks'], './hooks/hooks.json')
         portable = json.loads((ROOT / 'plugins' / 'codex' / 'plugin.json').read_text())
         self.assertEqual(portable['name'], 'sylp-provenance')
 
