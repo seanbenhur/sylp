@@ -111,6 +111,34 @@ The plugin's MCP server gives your agent four tools. You ask in plain language a
 | `pr-evidence` | Draft a provenance summary to attach to a pull request. |
 | `demo` | Try the plugin on a synthetic throwaway session, with no cost to your agent plan. A pre-rendered example is at [examples/history.html](examples/history.html). |
 
+## Using the map
+
+The graph in the dashboard is the map of your repository's history. Open it with the `serve` skill, or ask your agent to open the dashboard.
+
+How to read it:
+
+- **Left lane, the conversation.** Blue dots are prompts, grey dots are tool windows (the Bash, Read and Edit calls the agent made after that prompt), and green dots are recorded changes to a file. Lines connect each change to the tool window and prompt behind it.
+- **Right lane, git commits.** Commits are read from git when the page is rendered, with their git author. A commit inside a tool window is shown as possibly agent-made, not proven. A commit made outside any recorded session says so.
+- **Click a green change** to open its thread: the prompt, the agent's reply, the diff and the evidence label.
+- **Below the graph**, per-turn diffs show what each prompt changed, blame joins each line to the prompt behind it, and the file filter finds one file's threads.
+
+If a change has no recorded evidence, the map says so. It does not guess.
+
+## Using it as memory
+
+Your history stays in a local database under `~/.sylp-provenance`, one per repository, so it survives closed sessions and new agent chats. That makes it a memory of why the code is the way it is. Ask your agent in plain language:
+
+- "Why is this line here?" or "Why does `retry.py` look like this?" The agent calls `why` and answers from the recorded prompt and tool action.
+- "What changed since turn 5?" or "What did my last prompt change?" The agent calls `turn_diffs`.
+- "Who wrote this function, me or the agent?" The agent calls `blame`.
+- "Summarize what went into this branch." The agent calls `pr_summary`.
+
+Start a new session on a repo you worked on last week and ask these before you change anything. The agent gets the earlier prompts and decisions from the record instead of rereading the code and guessing.
+
+Add notes for what the record cannot know, such as why you rejected an approach. In the dashboard, add a note on a turn or a change. From the command line, run `recorder.py note add --turn N --text "..."` or `recorder.py note list`. Notes are stored locally with the rest of the history.
+
+What the memory holds: prompts, the agent's final reply, tool-call boundaries and file snapshots. It does not hold the agent's full transcript, and files changed outside a recorded session have no entry.
+
 ## How it works
 
 Each host's lifecycle hooks send prompt and tool-call boundaries to a small stdlib-Python recorder, which stores them with content-addressed snapshots in SQLite. A change is linked to a prompt only on an exact content match; what cannot be matched is labeled, never guessed. Evidence labels: **tool-linked** (an Edit/Write tool named the file and it changed inside that window), **associated**, **ambiguous**, **unattributed**, **capture gap**.
