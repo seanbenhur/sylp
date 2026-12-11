@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sylp-provenance",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local code provenance: links recorded prompts and tool calls to file changes, so you can see the prompt behind a line of code. Nothing is uploaded.",
   "license": "Apache-2.0",
   "author": {
