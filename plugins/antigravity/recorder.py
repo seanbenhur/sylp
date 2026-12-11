@@ -1005,7 +1005,7 @@ def pr_summary(db, root, base, head='HEAD', include_prompts=True):
                         lines.append('  - note: ' + note.replace(chr(10), ' ')[:300])
                 prompt = info.get('prompt')
                 if prompt:
-                    prompt = prompt if include_prompts else '[redacted: run without --no-prompts to include prompt text]'
+                    prompt = prompt if include_prompts else '[redacted: run with --include-prompts to include prompt text]'
                     lines.append('  - prompt: ' + prompt.replace(chr(10), ' ')[:300])
                 elif row['prompt'] is None:
                     lines.append('  - recorded change without a prompt association: ' + str(info['evidence']))
@@ -1129,6 +1129,204 @@ def mcp_main():
         sys.stdout.flush()
 
 
+def export_pr_output(db, repo, base, head='HEAD', out_path=None, include_prompts=False):
+    """Write a redacted Markdown provenance file for the PR range base..head.
+
+    Per changed file: evidence label, tool, and the recorded change/turn reference when known,
+    or a clear 'no recorded prompt' line for files with no recorded evidence. Builds on the
+    existing pr_summary() logic, which already matches recorded snapshots to git blobs exactly
+    and flags files without recorded evidence; reuses its honest wording that evidence labels
+    describe recorded association, not proven authorship.
+
+    Redaction is the default: NO prompt text and NO notes in the output. With
+    --include-prompts, include prompt text and notes (truncated the way pr_summary does today).
+    The file header must state whether prompt text is included.
+
+    Prints the written path to stdout.
+    """
+    root = Path(repo).resolve()
+    span = base + '..' + head
+    names = git_text(root, ['diff', '--name-status', base, head])
+    if names is None:
+        raise SystemExit('git diff failed for range ' + span + '; check the refs')
+    lines = []
+    # Header: state whether prompt text is included
+    if include_prompts:
+        lines.append('# PR Provenance: ' + span)
+        lines.append('> Prompt text and notes are included (private capture - review before posting).')
+    else:
+        lines.append('# PR Provenance: ' + span)
+        lines.append('> Prompt text and notes are redacted. Run with --include-prompts to include them.')
+    lines.append('')
+    lines.append('> Recorded evidence from this machine only. Evidence labels describe recorded association, '
+                   'not proven authorship.')
+    lines.append('')
+    flagged, linked = [], 0
+    for entry in names.strip().splitlines():
+        if not entry.strip():
+            continue
+        parts = entry.split('\t')
+        status, rel = parts[0], parts[-1]
+        hits = []
+        log = git_text(root, ['log', '--format=%H', span, '--', rel])
+        for commit in (log.strip().splitlines() if log else []):
+            blob = git_text(root, ['rev-parse', commit + ':' + rel])
+            row = match_change_to_blob(db, rel, blob.strip() if blob else None)
+            if row and row not in [h[1] for h in hits]:
+                hits.append((commit, row))
+        lines.append('## ' + rel + ' (' + status + ')')
+        if hits:
+            linked += 1
+            for commit, row in hits:
+                info = describe_change(db, row)
+                subj = (commit_subject(root, commit) or {}).get('subject', commit)[:60]
+                lines.append('- ' + subj + ' - evidence: ' + str(info['evidence']))
+                if info.get('tool'):
+                    lines.append('  - tool: ' + str(info['tool']))
+                if include_prompts:
+                    for note in notes_for(db, 'change', row['id']):
+                        note_text = note.replace(chr(10), ' ')[:300]
+                        lines.append('  - note: ' + note_text)
+                prompt = info.get('prompt')
+                if prompt:
+                    prompt_text = prompt if include_prompts else '[redacted: run with --include-prompts to include prompt text]'
+                    lines.append('  - prompt: ' + prompt_text.replace(chr(10), ' ')[:300])
+                elif row['prompt'] is None:
+                    lines.append('  - recorded change without a prompt association: ' + str(info['evidence']))
+        else:
+            flagged.append(rel)
+            lines.append('- NO RECORDED PROMPT for this file in ' + span
+                         + '. It was written outside recorded sessions (or capture was off). Review it manually.')
+        lines.append('')
+    lines.append('---')
+    lines.append(str(linked) + ' file(s) with recorded evidence, ' + str(len(flagged))
+                 + ' file(s) without. Files without recorded evidence are not necessarily human-written; '
+                   'capture may simply not have seen them.')
+    lines.append('')
+    # Write to output file
+    if out_path is None:
+        out_path = str(root / 'sylp-provenance.md')
+    else:
+        out_path = str(Path(out_path).resolve())
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_path).write_text('\n'.join(lines) + '\n')
+    print(out_path)
+
+
+def init_action_workflow(repo='.', force=False):
+    """Write .github/workflows/sylp-provenance.yml: a GitHub Actions workflow for PR provenance.
+
+    - On pull_request (opened, synchronize) checks out the PR head, reads the committed
+      sylp-provenance.md, and posts it as ONE pull request comment via actions/github-script,
+      updating an existing comment from the same workflow instead of duplicating (match an
+      HTML comment marker).
+    - Fork PRs: when github.event.pull_request.head.repo.full_name != github.repository the
+      token is read-only, so do NOT comment; append the file content to the job summary
+      ($GITHUB_STEP_SUMMARY) instead.
+    - Uses separate steps with if: conditions for the same-repo and fork cases.
+    - If sylp-provenance.md is missing from the checkout, handle gracefully: the comment or
+      summary says no provenance file was committed.
+    - Refuses to overwrite an existing workflow file unless --force.
+    Prints the written path and a short next-steps note.
+    """
+    workflow_path = Path(repo) / '.github' / 'workflows'
+    workflow_path.mkdir(parents=True, exist_ok=True)
+    target = workflow_path / 'sylp-provenance.yml'
+    if target.exists() and not force:
+        raise SystemExit('Workflow file already exists at ' + str(target) + '. Use --force to overwrite.')
+    workflow_text = r'''name: sylp Provenance
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  sylp-provenance:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for sylp-provenance.md
+        id: check
+        run: |
+          if [ -f sylp-provenance.md ]; then
+            echo "found=true" >> $GITHUB_OUTPUT
+          else
+            echo "found=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Comment on PR (same repo)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            // Check if sylp-provenance.md exists
+            let fileContent;
+            try {
+              fileContent = fs.readFileSync('sylp-provenance.md', 'utf-8');
+            } catch (e) {
+              fileContent = null;
+            }
+            const commentBody = '<!-- sylp-provenance -->\n';
+            const issueNumber = context.issue.number;
+            if (fileContent) {
+              commentBody += '## Sylp Provenance\n\n' + fileContent;
+              // Paginate through existing comments to find one with our marker
+              const comments = await github.paginate('issues.listComments', {
+                issue_number: issueNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100,
+              });
+              const existingComment = comments.find(c => /<!-- sylp-provenance -->/.test(c.body));
+              if (existingComment) {
+                await github.rest.issues.updateComment({
+                  comment_id: existingComment.id,
+                  body: commentBody
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  issue_number: issueNumber,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  body: commentBody
+                });
+              }
+            } else {
+              // File missing: post a comment using the marker
+              commentBody += 'No sylp-provenance.md was committed for this PR.';
+              github.rest.issues.createComment({
+                issue_number: issueNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: commentBody
+              });
+            }
+
+      - name: Add to summary (fork)
+        if: steps.check.outputs.found == 'true' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo 'sylp-provenance.md content:' >> $GITHUB_STEP_SUMMARY
+          cat sylp-provenance.md >> $GITHUB_STEP_SUMMARY
+
+      - name: No provenance file
+        if: steps.check.outputs.found == 'false'
+        run: |
+          echo 'No sylp-provenance.md was committed for this PR.' >> $GITHUB_STEP_SUMMARY
+'''
+    if force or not target.exists():
+        target.write_text(workflow_text)
+        print('Written: ' + str(target))
+        print('Next steps: run export-pr before pushing, commit the provenance file and the workflow.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--db', default=None,
@@ -1152,6 +1350,12 @@ def main():
     nt.add_argument('verb', choices=['add', 'list']); nt.add_argument('--turn', type=int); nt.add_argument('--change', type=int)
     nt.add_argument('--text')
     sub.add_parser('mcp')
+    export_pr = sub.add_parser('export-pr')
+    export_pr.add_argument('base'); export_pr.add_argument('head', nargs='?', default='HEAD')
+    export_pr.add_argument('--repo', default='.'); export_pr.add_argument('--out', default=None)
+    export_pr.add_argument('--include-prompts', action='store_true')
+    init_action = sub.add_parser('init-action')
+    init_action.add_argument('--repo', default='.'); init_action.add_argument('--force', action='store_true')
     args = parser.parse_args()
     if args.action == 'mcp':
         mcp_main()
@@ -1213,6 +1417,10 @@ def main():
                 suffix = ('; available databases: ' + ', '.join(str(p) for p in available)) if available else ''
                 raise SystemExit('This database has no recorded repository. Run render from inside the recorded repo, or pass --db' + suffix)
             render(db,args.output)
+        elif args.action == 'export-pr':
+            export_pr_output(db, args.repo, args.base, args.head, args.out, args.include_prompts)
+        elif args.action == 'init-action':
+            init_action_workflow(args.repo, args.force)
         else: setmeta(db,'enabled', '0' if args.action=='pause' else '1')
     finally: db.close()
 
