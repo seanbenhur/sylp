@@ -139,6 +139,47 @@ Add notes for what the record cannot know, such as why you rejected an approach.
 
 What the memory holds: prompts, the agent's final reply, tool-call boundaries and file snapshots. It does not hold the agent's full transcript, and files changed outside a recorded session have no entry.
 
+## Commands
+
+**`export-pr <base> [head] [--repo .] [--out PATH] [--include-prompts]`**
+
+Writes a redacted Markdown provenance file for the PR range `base..head`. Default `--out`
+is `sylp-provenance.md` at the repo root; parent directories are created if needed.
+
+Per changed file: evidence label, tool, and the recorded change/turn reference when known, or
+a clear "no recorded prompt" line for files with no recorded evidence. Builds on the existing
+`pr_summary()` logic, which already matches recorded snapshots to git blobs exactly and flags
+files without recorded evidence; reuses its honest wording that evidence labels describe
+recorded association, not proven authorship.
+
+Redaction is the default: NO prompt text and NO notes in the output. With `--include-prompts`,
+include prompt text and notes (truncated the way `pr_summary` does today). The file header
+states whether prompt text is included.
+
+Prints the written path to stdout.
+
+**`init-action [--repo .] [--force]`**
+
+Writes `.github/workflows/sylp-provenance.yml`: a GitHub Actions workflow that on
+`pull_request` (opened, `synchronize`) checks out the PR head, reads the committed
+`sylp-provenance.md`, and posts it as ONE pull request comment via
+`actions/github-script`, updating an existing comment from the same workflow instead of
+duplicating (matching an HTML comment marker).
+
+Fork PRs: when `github.event.pull_request.head.repo.full_name != github.repository` the token
+is read-only, so DO NOT comment; append the file content to the job summary
+(`$GITHUB_STEP_SUMMARY`) instead. Uses separate steps with `if:` conditions for the same-repo
+and fork cases.
+
+If `sylp-provenance.md` is missing from the checkout, handle gracefully: the comment or
+summary says no provenance file was committed.
+
+Refuses to overwrite an existing workflow file unless `--force`. Prints the written path and
+a short next-steps note: `run export-pr before pushing, commit the provenance file and the
+workflow`.
+
+The workflow is fixture-tested and has not yet been exercised by a live CI run.
+
 ## How it works
 
 Each host's lifecycle hooks send prompt and tool-call boundaries to a small stdlib-Python recorder, which stores them with content-addressed snapshots in SQLite. A change is linked to a prompt only on an exact content match; what cannot be matched is labeled, never guessed. Evidence labels: **tool-linked** (an Edit/Write tool named the file and it changed inside that window), **associated**, **ambiguous**, **unattributed**, **capture gap**.
