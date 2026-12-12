@@ -38,7 +38,7 @@ jobs:
             } catch (e) {
               fileContent = null;
             }
-            const commentBody = '<!-- sylp-provenance -->\n';
+            let commentBody = '<!-- sylp-provenance -->\n';
             const issueNumber = context.issue.number;
             if (fileContent) {
               commentBody += '## Sylp Provenance\n\n' + fileContent;
@@ -64,14 +64,29 @@ jobs:
                 });
               }
             } else {
-              // File missing: post a comment using the marker
+              // File missing: post a comment using the marker, updating if one already exists
               commentBody += 'No sylp-provenance.md was committed for this PR.';
-              github.rest.issues.createComment({
+              // Paginate through existing comments to find one with our marker
+              const comments = await github.paginate('issues.listComments', {
                 issue_number: issueNumber,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                body: commentBody
+                per_page: 100,
               });
+              const existingComment = comments.find(c => /<!-- sylp-provenance -->/.test(c.body));
+              if (existingComment) {
+                await github.rest.issues.updateComment({
+                  comment_id: existingComment.id,
+                  body: commentBody
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  issue_number: issueNumber,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  body: commentBody
+                });
+              }
             }
 
       - name: Add to summary (fork)
