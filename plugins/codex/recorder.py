@@ -1288,6 +1288,8 @@ jobs:
               const existingComment = comments.find(c => /<!-- sylp-provenance -->/.test(c.body));
               if (existingComment) {
                 await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
                   comment_id: existingComment.id,
                   body: commentBody
                 });
@@ -1312,6 +1314,8 @@ jobs:
               const existingComment = comments.find(c => /<!-- sylp-provenance -->/.test(c.body));
               if (existingComment) {
                 await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
                   comment_id: existingComment.id,
                   body: commentBody
                 });
